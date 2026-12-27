@@ -1,0 +1,52 @@
+---
+# promtool test rules alerts_test.yaml
+rule_files: [alerts.yaml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      # 10% errors, collector up, one replica available: only the error alert fires.
+      - series: http_server_request_duration_seconds_count{job="demo-app",http_response_status_code="200"}
+        values: 0+90x20
+      - series: http_server_request_duration_seconds_count{job="demo-app",http_response_status_code="500"}
+        values: 0+10x20
+      - series: up{job="otel-collector"}
+        values: 1x20
+      - series: kube_deployment_status_replicas_available{namespace="demo-app",deployment="demo-app"}
+        values: 1x20
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: DemoAppHighErrorRate
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "demo-app: 10% of requests fail with 5xx"
+      - eval_time: 15m
+        alertname: DemoAppDown
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: OTelCollectorDown
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      # Healthy traffic but no replicas left and no collector.
+      - series: http_server_request_duration_seconds_count{job="demo-app",http_response_status_code="200"}
+        values: 0+100x20
+      - series: kube_deployment_status_replicas_available{namespace="demo-app",deployment="demo-app"}
+        values: 0x20
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: DemoAppHighErrorRate
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: DemoAppDown
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: demo-app, deployment: demo-app}
+            exp_annotations:
+              summary: demo-app has no available replicas
+      - eval_time: 15m
+        alertname: OTelCollectorDown
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: OpenTelemetry Collector is down, application metrics are missing

@@ -1,0 +1,37 @@
+---
+groups:
+  - name: demo-app
+    rules:
+      - alert: DemoAppHighErrorRate
+        expr: |
+          sum(rate(http_server_request_duration_seconds_count{job="demo-app",http_response_status_code=~"5.."}[5m]))
+            / sum(rate(http_server_request_duration_seconds_count{job="demo-app"}[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "demo-app: {{ $value | humanizePercentage }} of requests fail with 5xx"
+      - alert: DemoAppHighLatency
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_server_request_duration_seconds_bucket{job="demo-app"}[5m]))) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "demo-app: p95 latency is {{ $value | humanizeDuration }}"
+      - alert: DemoAppDown
+        expr: kube_deployment_status_replicas_available{namespace="demo-app",deployment="demo-app"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: demo-app has no available replicas
+      # Without the collector the first two alerts go blind, so watch it too.
+      - alert: OTelCollectorDown
+        expr: absent(up{job="otel-collector"} == 1)
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: OpenTelemetry Collector is down, application metrics are missing

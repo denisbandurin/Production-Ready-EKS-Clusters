@@ -1,0 +1,8 @@
+---
+image:
+  repository: ghcr.io/denisbandurin/eks-demo-app
+  # Commit SHA, written by the release job in .github/workflows/ci.yml.
+  tag: ""
+
+replicas: 2
+otlpEndpoint: http://otel-collector.monitoring.svc:4318

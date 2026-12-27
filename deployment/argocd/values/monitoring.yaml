@@ -1,0 +1,33 @@
+---
+fullnameOverride: monitoring
+
+# EKS runs these where Prometheus cannot scrape them; leaving them on means
+# permanently firing "component down" alerts.
+kubeControllerManager: {enabled: false}
+kubeScheduler: {enabled: false}
+kubeEtcd: {enabled: false}
+kubeProxy: {enabled: false}
+
+prometheus:
+  prometheusSpec:
+    enableOTLPReceiver: true
+    # Pick up ServiceMonitors and rules from every release, not only this one.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    retention: 7d
+    retentionSize: 15GB
+    resources:
+      requests: {cpu: 200m, memory: 768Mi}
+      limits: {memory: 2Gi}
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources: {requests: {storage: 20Gi}}
+
+grafana:
+  # A chart-generated password would change on every Argo CD render.
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password

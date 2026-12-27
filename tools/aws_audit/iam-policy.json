@@ -1,0 +1,20 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AwsAuditReadOnly",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeSecurityGroups",
+        "ec2:DescribeVolumes",
+        "eks:DescribeCluster",
+        "eks:DescribeClusterVersions",
+        "eks:ListClusters",
+        "iam:GetAccountAuthorizationDetails",
+        "iam:ListAccessKeys",
+        "iam:ListUsers"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

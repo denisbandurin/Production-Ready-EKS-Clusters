@@ -1,163 +1,67 @@
 variable "env" {
-  description = "The environment for the deployment (e.g., dev, prod)"
+  description = "Environment name"
   type        = string
+
+  validation {
+    condition     = contains(["dev", "prod"], var.env)
+    error_message = "env must be dev or prod."
+  }
 }
 
-variable "aws-region" {
-  description = "The AWS region to deploy to"
+variable "region" {
+  description = "AWS region"
   type        = string
+  default     = "eu-central-1"
 }
 
-variable "vpc-cidr-block" {
-  description = "The CIDR block for the VPC"
+variable "vpc_cidr" {
+  description = "VPC CIDR (/16)"
   type        = string
+
+  validation {
+    condition     = can(cidrnetmask(var.vpc_cidr)) && endswith(var.vpc_cidr, "/16")
+    error_message = "vpc_cidr must be a valid IPv4 /16."
+  }
 }
 
-variable "vpc-name" {
-  description = "The name of the VPC"
-  type        = string
-}
-
-variable "igw-name" {
-  description = "The name of the Internet Gateway"
-  type        = string
-}
-
-variable "pub-subnet-count" {
-  description = "The number of public subnets"
-  type        = number
-}
-
-variable "pub-cidr-block" {
-  description = "The CIDR blocks for public subnets"
-  type        = list(string)
-}
-
-variable "pub-availability-zone" {
-  description = "The availability zones for public subnets"
-  type        = list(string)
-}
-
-variable "pub-sub-name" {
-  description = "The name of the public subnet"
-  type        = string
-}
-
-variable "pri-subnet-count" {
-  description = "The number of private subnets"
-  type        = number
-}
-
-variable "pri-cidr-block" {
-  description = "The CIDR blocks for private subnets"
-  type        = list(string)
-}
-
-variable "pri-availability-zone" {
-  description = "The availability zones for private subnets"
-  type        = list(string)
-}
-
-variable "pri-sub-name" {
-  description = "The name of the private subnet"
-  type        = string
-}
-
-variable "public-rt-name" {
-  description = "The name of the public route table"
-  type        = string
-}
-
-variable "private-rt-name" {
-  description = "The name of the private route table"
-  type        = string
-}
-
-variable "eip-name" {
-  description = "The name of the Elastic IP"
-  type        = string
-}
-
-variable "ngw-name" {
-  description = "The name of the NAT Gateway"
-  type        = string
-}
-
-variable "eks-sg" {
-  description = "The name of the EKS security group"
-  type        = string
-}
-
-# EKS Variables
-variable "is-eks-cluster-enabled" {
-  description = "Whether the EKS cluster should be enabled"
+variable "single_nat_gateway" {
+  description = "Share one NAT gateway between AZs"
   type        = bool
 }
 
-variable "cluster-version" {
-  description = "The version of the EKS cluster"
+variable "cluster_version" {
+  description = "Kubernetes minor version"
   type        = string
 }
 
-variable "cluster-name" {
-  description = "The name of the EKS cluster"
-  type        = string
-}
-
-variable "endpoint-private-access" {
-  description = "Whether private access to the cluster endpoint should be enabled"
-  type        = bool
-}
-
-variable "endpoint-public-access" {
-  description = "Whether public access to the cluster endpoint should be enabled"
-  type        = bool
-}
-
-variable "ondemand_instance_types" {
-  description = "The instance types for on-demand instances"
-  type        = list(string)
-}
-
-variable "spot_instance_types" {
-  description = "The instance types for spot instances"
-  type        = list(string)
-}
-
-variable "desired_capacity_on_demand" {
-  description = "The desired capacity for on-demand instances"
-  type        = string
-}
-
-variable "min_capacity_on_demand" {
-  description = "The minimum capacity for on-demand instances"
-  type        = string
-}
-
-variable "max_capacity_on_demand" {
-  description = "The maximum capacity for on-demand instances"
-  type        = string
-}
-
-variable "desired_capacity_spot" {
-  description = "The desired capacity for spot instances"
-  type        = string
-}
-
-variable "min_capacity_spot" {
-  description = "The minimum capacity for spot instances"
-  type        = string
-}
-
-variable "max_capacity_spot" {
-  description = "The maximum capacity for spot instances"
-  type        = string
-}
-
-variable "addons" {
-  description = "A list of add-ons for the EKS cluster"
-  type = list(object({
-    name    = string
-    version = string
+variable "node_groups" {
+  description = "Managed node groups, keyed by name"
+  type = map(object({
+    capacity_type  = string
+    instance_types = list(string)
+    size           = number
   }))
+}
+
+# Set through TF_VAR_*: account-specific, so not committed to a public repo.
+variable "admin_principal_arns" {
+  description = "IAM role/user ARNs granted cluster-admin"
+  type        = set(string)
+
+  validation {
+    condition     = length(var.admin_principal_arns) > 0
+    error_message = "At least one admin ARN is required, otherwise nobody can log in to the cluster."
+  }
+}
+
+variable "public_access_cidrs" {
+  description = "CIDRs allowed to reach the public API endpoint; empty keeps it private-only"
+  type        = list(string)
+  default     = []
+  sensitive   = true # workflow logs of a public repo are public
+
+  validation {
+    condition     = alltrue([for c in var.public_access_cidrs : can(cidrnetmask(c)) && !endswith(c, "/0")])
+    error_message = "Must be valid IPv4 CIDRs, and the API endpoint must not be open to the whole internet."
+  }
 }
