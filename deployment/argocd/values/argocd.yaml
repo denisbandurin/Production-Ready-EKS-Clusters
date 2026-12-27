@@ -1,0 +1,6 @@
+---
+# helm install argocd argo/argo-cd --version 10.20.14 -n argocd --create-namespace -f this-file
+dex:
+  enabled: false # no SSO configured
+notifications:
+  enabled: false

@@ -1,6 +1,7 @@
 ---
 default_language_version:
   ruby: 2.7.2
+exclude: ^deployment/charts/.*/templates/ # Go templates, not YAML
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.6.0

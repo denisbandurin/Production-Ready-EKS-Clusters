@@ -1,135 +1,82 @@
 ---
-name: 'Terraform'
+name: Terraform
 
 on: # yamllint disable-line rule:truthy
   workflow_dispatch:
     inputs:
-      tfvars_file:
-        description: '.deployment/terraform/eks'
-        required: true
-        default: 'dev.tfvars'
-      action:
-        description: 'Action to perform'
+      environment:
         type: choice
-        options:
-          - plan
-          - apply
-          - destroyß
-        required: true
-        default: 'apply'
-
-env:
-  AWS_REGION: eu-central-1
-  AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        options: [dev, prod]
+        default: dev
+      action:
+        type: choice
+        options: [plan, apply, destroy]
+        default: plan
 
 permissions:
   contents: read
+  id-token: write # OIDC: no long-lived AWS keys in GitHub
+
+concurrency: terraform-${{ inputs.environment }}
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  TARGET: ${{ inputs.environment }}
+  ACTION: ${{ inputs.action }}
+  STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+  # Secrets, because logs of a public repo are public. JSON lists, e.g. ["arn:aws:iam::111122223333:role/admin"]
+  TF_VAR_admin_principal_arns: ${{ secrets.ADMIN_PRINCIPAL_ARNS }}
+  TF_VAR_public_access_cidrs: ${{ secrets.PUBLIC_ACCESS_CIDRS || '[]' }}
+
+defaults:
+  run:
+    working-directory: deployment/terraform/eks
 
 jobs:
-  CheckOut-Repo:
+  # Read-only role, trusted for the main branch.
+  plan:
+    if: inputs.action == 'plan'
     runs-on: ubuntu-latest
-    environment: production
-
-    defaults:
-      run:
-        shell: bash
-        working-directory: deployment/terraform/eks
-
-    env:
-      AWS_REGION: eu-central-1
-      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-  Setting-Up-Terraform:
-    runs-on: ubuntu-latest
-
-    needs: CheckOut-Repo
-
-    steps:
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          terraform_version: 1.8.4
-
-  Terraform-Initializing:
-    runs-on: ubuntu-latest
-
-    needs: Setting-Up-Terraform
-
-    steps:
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v1
+          persist-credentials: false
+      - &setup
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
-          terraform_version: 1.8.4
-
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Terraform Init
-        working-directory: deployment/terraform/eks
-        run: terraform init
-
-  Terraform-Formatting-Validating:
-    runs-on: ubuntu-latest
-    needs: Terraform-Initializing
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v1
+          terraform_version: 1.15.8
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          terraform_version: 1.8.4
-
-      - name: Terraform Init
-        working-directory: deployment/terraform/eks
-        run: terraform init
-
-      - name: Terraform Format
-        working-directory: deployment/terraform/eks
-        run: terraform fmt
-
-      - name: Terraform Validate
-        working-directory: eks
-        run: terraform validate
-
-  Terraform-Action:
-    runs-on: ubuntu-latest
-    needs: Terraform-Formatting-Validating
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v1
-        with:
-          terraform_version: 1.8.4
-
-      - name: Terraform Init
-        working-directory: deployment/terraform/eks
-        run: terraform init
-
-      - name: Terraform Plan
-        if: ${{ github.event.inputs.action  == 'plan' }}
-        working-directory: deployment/terraform/eks
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: eu-central-1
+          mask-aws-account-id: true
+      - &init
         run: |
-          terraform plan -var-file=${{ github.event.inputs.tfvars_file }} -input=false
+          terraform init -lockfile=readonly \
+            -backend-config="bucket=$STATE_BUCKET" -backend-config="key=eks/$TARGET/terraform.tfstate"
+      - run: terraform plan -var-file="$TARGET.tfvars"
 
-      - name: Terraform Action
-        if: ${{ github.event.inputs.action  == 'apply' }}
-        working-directory: deployment/terraform/eks
-        # yamllint disable-line rule:line-length
-        run: terraform ${{ github.event.inputs.action }} -auto-approve -var-file=${{ github.event.inputs.tfvars_file }} -input=false
-
-      - name: Terraform Destroy
-        if: ${{ github.event.inputs.action == 'destroy' }}
-        working-directory: deployment/terraform/eks
-        # yamllint disable-line rule:line-length
-        run: terraform ${{ github.event.inputs.action }} -auto-approve -var-file=${{ github.event.inputs.tfvars_file }} -input=false
+  # Write role, trusted only for this GitHub environment, whose reviewers approve
+  # the run. The plan is not passed between jobs: artifacts of a public repo are
+  # public and plans contain account details.
+  apply:
+    if: inputs.action != 'plan'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - *checkout
+      - *setup
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          aws-region: eu-central-1
+          mask-aws-account-id: true
+      - *init
+      - run: |
+          flags=()
+          if [ "$ACTION" = destroy ]; then flags=(-destroy); fi
+          terraform plan "${flags[@]}" -var-file="$TARGET.tfvars" -out=run.tfplan
+          terraform apply run.tfplan

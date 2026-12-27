@@ -1,0 +1,18 @@
+---
+# Plain files, so promtool can test the rules without rendering the chart.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: demo-app
+spec:
+{{ .Files.Get "files/alerts.yaml" | trimPrefix "---\n" | indent 2 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: demo-app-dashboard
+  labels:
+    grafana_dashboard: "1"
+data:
+  demo-app.json: |
+{{ .Files.Get "files/dashboard.json" | indent 4 }}

@@ -1,0 +1,9 @@
+# State bucket uses SSE-S3 (AES256). A customer managed key adds cost and key
+# policy upkeep without a compliance requirement asking for it.
+AVD-AWS-0132
+AWS-0132
+
+# EKS >= 1.28 envelope-encrypts all Kubernetes API data with an AWS owned KMS
+# key by default; this check only looks for a customer managed one.
+AVD-AWS-0039
+AWS-0039

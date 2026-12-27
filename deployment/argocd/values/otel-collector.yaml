@@ -1,0 +1,37 @@
+---
+fullnameOverride: otel-collector
+mode: deployment
+image:
+  repository: otel/opentelemetry-collector-k8s
+
+resources:
+  requests: {cpu: 50m, memory: 128Mi}
+  limits: {memory: 256Mi}
+
+# ponytail: metrics only. Add a traces pipeline when there is a backend (Tempo) for it.
+config:
+  receivers:
+    jaeger: null
+    zipkin: null
+    prometheus: null
+  exporters:
+    debug: null
+    otlp_http:
+      endpoint: http://monitoring-prometheus.monitoring.svc:9090/api/v1/otlp
+  service:
+    pipelines:
+      logs: null
+      traces: null
+      metrics:
+        receivers: [otlp]
+        exporters: [otlp_http]
+
+ports:
+  jaeger-compact: {enabled: false}
+  jaeger-thrift: {enabled: false}
+  jaeger-grpc: {enabled: false}
+  zipkin: {enabled: false}
+  metrics: {enabled: true}
+
+serviceMonitor:
+  enabled: true

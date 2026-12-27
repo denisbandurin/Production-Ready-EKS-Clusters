@@ -1,0 +1,27 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: otel-collector
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+      chart: opentelemetry-collector
+      targetRevision: 0.185.0
+      helm:
+        valueFiles: [$values/deployment/argocd/values/otel-collector.yaml]
+    - repoURL: https://github.com/denisbandurin/Production-Ready-EKS-Clusters.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    # Retry until the Prometheus Operator CRDs exist instead of ordering sync waves.
+    retry: {limit: -1, backoff: {duration: 15s, factor: 2, maxDuration: 3m}}
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true # the CRDs exceed the client-side apply annotation limit

@@ -1,0 +1,6 @@
+---
+apiVersion: v2
+name: demo-app
+description: Demo service with OTLP metrics, alerts and a Grafana dashboard
+type: application
+version: 0.1.0
